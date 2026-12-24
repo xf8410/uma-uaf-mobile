@@ -1,0 +1,88 @@
+# uma-uaf-mobile
+
+UAF 手机版：Android(Kotlin) + Rust 真决策引擎，内嵌 UAF
+（scenarioId=7）剧本 AI，悬浮窗显示推荐，用户自己在游戏里点，
+不自动化代玩、不发包。
+
+机制以上游最新为准：引擎为 fork `xf8410/umaai-uaf` master
+`cb6c7d7`（已同步上游 `LaplaceTor/umaai-uaf` `2927fa5` 的 9 个
+机制/算法修复：蒸馏重新接入且默认开非零权重、RACE 粗筛/ESS
+护栏、事件决策、终局评分与运气分接入、动态技能池、剧本机制
+修正；凉花默认组含 301884、`friend_chara_id=9044`、帧
+scenarioId=7 校验）。CI checkout 引擎仓 + `umaai_next` 子模块
+到 `engine/`，本仓不含上游代码与真帧；`data/` 由 CI 拷入 APK
+`assets/data-uaf/` 分目录（与 matsuri 手机版的 data 分开不混用）。
+
+## 现在能做什么 / 缺口如实
+
+- ✅ App 内嵌真引擎（arm64 Rust：`uaf-ai` + `uaf-core` +
+  `umaai_next`，关 `file-channel`/`notify` 等桌面依赖），JNI
+  四接口 `init/handleFrame/reset/lastError`，fail-closed。
+- ✅ 双目录帧监听：`Android/media/jp.co.cygames.umamusume/hachimi/uaf/`
+  （优先）+ `Download/uma_so/uaf/`，最新帧为准、SHA-256 去重、
+  半截帧重试、忙时不叠帧。
+- ✅ 帧齐全校验：顶层 `baseGame`（scenarioId=7）+ `uaf_*` /
+  `lianghua_*` 扩展段必须齐全才决策，缺失逐项报错，不拿上游
+  默认账本冒充（`tools/validate_frame.py` 同口径）。
+- ✅ 普通悬浮面板：当前/五选/运气/UAF盘面页签，首选 + 五候选
+  （搜索档标 CE 分差，非期望分差），运气显示上游
+  `scenario_extra.luck` 的 p90/luck_z/quit；期望终局分与三笔账
+  上游未输出，明示暂无，不拿 CE 分冒充。
+- ✅ 搜索档可调：默认 8192 与上游生产同档、8 核运行，可降档
+  4096/2048/1024/512/手写(0)，状态行明示档位/核数/本回合耗时。
+- ✅ 自动拉起日服游戏 + 自动开 so 育成帧开关（127.0.0.1:18765，
+  只拉起/开开关，不进剧本不点训练）。
+- ✅ 样本帧试算：主界面按钮用合成样本帧（`samples/`，非真机帧）
+  验证引擎装配/决策/运气链。
+- ❌ **so 侧 UAF 帧生产者未实装**：现行 so 育成帧只认骏大祭
+  （scenario 15），不会产 UAF(7) 帧。真帧落入双目录前，App
+  只有样本帧可算；状态行会明示此缺口，不假装已通。
+
+## so 扩展需求（给 uma-so-next，偏移无实物证据不得猜）
+
+1. 帧组装器 `build_uaf_frame()`：直读 `WorkSingleModeScenarioSport`
+   数据集（722 反编译类名 `SingleModeSportDataSet`），映射到
+   顶层扩展段：`uaf_trainingColor[5]`（1蓝/2红/3黄）、
+   `uaf_trainingLevel[15]`（三色×五项，色优先序）、
+   `uaf_winHistory[75]`（5届×三色×五项）、`uaf_xiangtanRemain`
+   （0..=3）、`uaf_buffActivated[3]`、`uaf_buffNum[3]`、
+   `uaf_rankGainIncreased`、`lianghua_outgoingUsed`（0..=5）、
+   `lianghua_outgoingStage`（0..=2）、`personDistribution[5]`
+   （行内人头下标，旧协议编码 102理事长/103记者/111非卡凉花），
+   可选 `persons[]`、`skillHints`。字段来源与排列序须经 722
+   偏移台账 + 小号真机首帧对账证实，证实前 fail-closed 不写帧。
+2. `baseGame` 通用段与 matsuri 共用组装，`scenarioId=7`、
+   `cardId` 恰 6 张、turn 0..=77；校验按 scenarioId 分发，
+   未知剧本拒绝并记 rejects。
+3. 输出白名单保留 `{baseGame, uaf_*, lianghua_*,
+   personDistribution, persons, skillHints}` 并脱敏；双写
+   `hachimi/uaf/` + `Download/uma_so/uaf/`，原子改名
+   `frame-t{turn}-{seq}.json`；终局帧同目录落
+   `game{id}_finalScore.json` 形态（顶层 scenarioId=7 +
+   fiveStatus）或等价标记，口径首帧对账时定。
+4. 端点沿用 18765 现有育成帧开关（不增端口；新增端点先登记
+   ENDPOINTS/routes），status 建议加 `last_scenario_id` 与
+   分剧本 written 计数。
+
+## 结构
+
+- `android/` App（arm64-v8a，minSdk 26 / target 34，v0.1.0）：
+  首启解 data-uaf 到私有目录、档位按钮、悬浮面板、全部文件
+  访问读双帧目录、悬浮窗权限守卫、自动拉起游戏、样本帧试算。
+- `rust/uaf-mobile/` JNI 四接口 + 帧齐全校验 + `replay`
+  回放一致性 bin（手写档对桌面 `uaf online` 候选分表严格全等）。
+- `tools/validate_frame.py` 帧校验器；`tools/replay_compare.py`
+  回放比对。
+- `samples/game0_turn32.json` / `game0_finalScore.json` 合成
+  样本帧（底本为 uaf-ai 单元测试帧补齐扩展段，非真机帧）。
+- CI：回放一致性（手写档严格）→ Rust/Kotlin 单测 → NDK
+  交叉编译 .so + assembleDebug 出 APK（正式 Release 附件）。
+
+## 口径与许可
+
+turn 0 基（0..=77）；搜索档候选分是 APEX CE，不是期望终局分；
+数据为日服快照简中译名、版本未知、未与日服 master 对账
+（引擎仓 `data/PROVENANCE.json`），强度结论不作官方口径宣称。
+上游 umaai-uaf / umaai-next 均无 LICENSE 文件，署名/许可待确认。
+只读观察、外部建议。未真机验证前首测别用主号。debug 签名：
+覆盖安装若报签名不一致，先卸载旧版（外部帧目录不受影响）。
