@@ -187,9 +187,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Unit tests (frame pick + decision text + autostart)
-        working-directory: android
-        run: gradle testDebugUnitTest --stacktrace
       - name: Decode fixed signing keystore (fail-closed)
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -197,6 +194,13 @@ jobs:
           test -n "$ANDROID_KEYSTORE_B64" || { echo "ANDROID_KEYSTORE_B64 secret missing"; exit 1; }
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/uma-mobile.p12"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/uma-mobile.p12" >> "$GITHUB_ENV"
+      - name: Unit tests (frame pick + decision text + autostart)
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle testDebugUnitTest --stacktrace
       - name: Assemble debug APK (fixed signature)
         working-directory: android
         env:
