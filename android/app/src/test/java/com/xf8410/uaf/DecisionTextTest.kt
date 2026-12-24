@@ -62,6 +62,7 @@ class DecisionTextTest {
         val err = DecisionText.render(
             """{"type":"error","scenario":"uaf","message":"UAF 帧不齐全"}""")
         assertTrue(err.contains("决策失败：UAF 帧不齐全"))
+        assertTrue(err.contains("不拿样本帧/默认账本冒充"))
     }
     @Test fun panelColumnsColorLevelHeads() {
         val frame = """{"baseGame":{"scenarioId":7,"turn":32,"vital":80,"maxVital":100,

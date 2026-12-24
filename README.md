@@ -30,15 +30,26 @@ scenarioId=7 校验）。CI checkout 引擎仓 + `umaai_next` 子模块
   上游未输出，明示暂无，不拿 CE 分冒充。
 - ✅ 搜索档可调：默认 8192 与上游生产同档、8 核运行，可降档
   4096/2048/1024/512/手写(0)，状态行明示档位/核数/本回合耗时。
-- ✅ 自动拉起日服游戏 + 自动开 so 育成帧开关（127.0.0.1:18765，
-  只拉起/开开关，不进剧本不点训练）。
+- ✅ 自动拉起日服游戏 + 自动开 so UAF 帧开关：先查
+  `http://127.0.0.1:18765/uaf/status`（404/405 回退 `/status`
+  的 UAF 状态字段），已 active 不重复调，未 active 才调
+  `http://127.0.0.1:18765/uaf-on`（与骏大祭 `matsuri-on` 分开，
+  本 App 绝不调 matsuri-on）再复查；游戏/so 没起时每 3s 重试，
+  状态行明示原因。只拉起/开开关，不进剧本不点训练。
+- ✅ 帧来源明示：面板/状态行真帧显示双目录完整路径+文件名
+  （如 `/sdcard/Android/media/jp.co.cygames.umamusume/hachimi/uaf/frame-t32-1.json`
+  或 `/sdcard/Download/uma_so/uaf/...`）；样本帧试算单独标注
+  「样本帧试算（非真机帧）」。真帧缺扩展段逐项报错拒绝决策，
+  不拿样本帧/默认账本冒充。
 - ✅ 样本帧试算：主界面按钮用合成样本帧（`samples/`，非真机帧）
   验证引擎装配/决策/运气链。
-- ❌ **so 侧 UAF 帧生产者未实装**：现行 so 育成帧只认骏大祭
-  （scenario 15），不会产 UAF(7) 帧。真帧落入双目录前，App
-  只有样本帧可算；状态行会明示此缺口，不假装已通。
+- ⚠️ **so 3.32.9 待真机冒烟**：App 已按 so 3.32.9 的
+  `/uaf-on` + `/uaf/status` 对接，但尚未真机验证——开关是否真
+  产 UAF(7) 帧、帧是否落双目录、字段是否齐全，都要小号首测
+  证实。冒烟通过前状态行明示待验证，**别用主号**；旧 so 无
+  UAF 端点时状态行明示疑非 3.32.9 并自动重试，不假装已通。
 
-## so 扩展需求（给 uma-so-next，偏移无实物证据不得猜）
+## so 对接约定（3.32.9，待真机冒烟核对）
 
 1. 帧组装器 `build_uaf_frame()`：直读 `WorkSingleModeScenarioSport`
    数据集（722 反编译类名 `SingleModeSportDataSet`），映射到
@@ -60,13 +71,15 @@ scenarioId=7 校验）。CI checkout 引擎仓 + `umaai_next` 子模块
    `frame-t{turn}-{seq}.json`；终局帧同目录落
    `game{id}_finalScore.json` 形态（顶层 scenarioId=7 +
    fiveStatus）或等价标记，口径首帧对账时定。
-4. 端点沿用 18765 现有育成帧开关（不增端口；新增端点先登记
-   ENDPOINTS/routes），status 建议加 `last_scenario_id` 与
-   分剧本 written 计数。
+4. 端点：`GET /uaf-on` 开 UAF 帧生产者（与 `/matsuri-on` 分开，
+   不增端口，端点登记 ENDPOINTS/routes）；`GET /uaf/status`
+   回 `{active,written,last_error}`（或 `/status` 顶层
+   `uaf_active/uaf_written`、嵌套 `uaf{...}`，App 三种都认；
+   认不出 UAF 字段 App 不盲调 `/uaf-on` 防重复）。
 
 ## 结构
 
-- `android/` App（arm64-v8a，minSdk 26 / target 34，v0.1.0）：
+- `android/` App（arm64-v8a，minSdk 26 / target 34，v0.2.0）：
   首启解 data-uaf 到私有目录、档位按钮、悬浮面板、全部文件
   访问读双帧目录、悬浮窗权限守卫、自动拉起游戏、样本帧试算。
 - `rust/uaf-mobile/` JNI 四接口 + 帧齐全校验 + `replay`

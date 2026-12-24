@@ -7,13 +7,14 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.widget.*
-/** 主界面 v0.1.0：真引擎 + 档位 + 自动拉起游戏 + 双目录监听 +
- *  样本帧试算。点「启动游戏」只拉起日服 App 本体并自动开育成帧
+/** 主界面 v0.2.0：真引擎 + 档位 + 自动拉起游戏 + 双目录监听 +
+ *  样本帧试算。点「启动游戏」只拉起日服 App 本体并自动开 UAF 帧
  *  开关+监听，不自动进剧本、不点训练、不执行任何游戏动作，
  *  推荐照着手动点。档位 search_n：8192 上游生产同档（默认，8核）
  *  / 4096 / 2048 / 1024 / 512 / 0 手写，可降档，状态行明示耗时。
- *  缺口：现行 so 只产骏大祭(15)帧，UAF(7) 帧生产者未实装——真帧
- *  落入 hachimi/uaf 双目录前，先用样本帧试算验证引擎链。 */
+ *  so 按 3.32.9 的 /uaf-on 对接（与 matsuri-on 分开），尚未真机
+ *  冒烟：真帧落双目录后按完整路径明示来源，样本帧试算单独标注，
+ *  未验证前别用主号。 */
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var soStatus: TextView
@@ -22,18 +23,18 @@ class MainActivity : Activity() {
             if (i.action == FrameWatchService.ACTION_SO_STATUS) {
                 soStatus.text = i.getStringExtra("line") ?: soStatus.text; return
             }
-            val src = i.getStringExtra("source") ?: ""
-            val file = i.getStringExtra("file") ?: ""
+                        val path = i.getStringExtra("path") ?: ""
             status.text = Engine.perfLine() + "\n" + DecisionText.render(i.getStringExtra("json") ?: "") +
-                if (src.isNotEmpty()) "\n来源：$src/$file" else ""
+                "\n" + if (path.isNotEmpty()) FrameSource.realLine(path)
+                    else FrameSource.waitingLine()
         }
     }
-    /** 启动监听+悬浮窗；育成帧开关由 FrameWatchService 自动开启并重试。 */
+    /** 启动监听+悬浮窗；UAF 帧开关（/uaf-on）由 FrameWatchService 自动开启并重试。 */
     private fun startListening() {
         startForegroundService(Intent(this, FrameWatchService::class.java))
         if (Settings.canDrawOverlays(this)) {
             startService(Intent(this, OverlayService::class.java))
-            status.text = "监听中（当前档：${Engine.tierLabel(Engine.searchN)}）：hachimi/uaf（优先）+ Download/uma_so/uaf，等待 UAF 帧"
+                        status.text = "监听中（当前档：${Engine.tierLabel(Engine.searchN)}）：hachimi/uaf（优先）+ Download/uma_so/uaf，等待 UAF 真帧\n" + FrameSource.waitingLine()
         } else {
             Toast.makeText(this, "监听已启动；悬浮窗未授权，点上方按钮开权限", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -50,18 +51,18 @@ class MainActivity : Activity() {
                 val t0 = System.currentTimeMillis()
                 val out = NativeBridge.handleFrame(frame)
                 Engine.lastElapsedMs = System.currentTimeMillis() - t0
-                Engine.perfLine() + "\n" + DecisionText.render(out) +
-                    "\n（样本帧试算，非真机帧）"
+                                Engine.perfLine() + "\n" + DecisionText.render(out) +
+                    "\n" + FrameSource.sampleLine(asset)
             }.getOrElse { "样本帧试算失败：${it.message}" }
             runOnUiThread { status.text = text }
         }.start()
     }
     override fun onCreate(b: Bundle?) { super.onCreate(b)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.1.0）" }
+        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.2.0）" }
         root.addView(status)
         soStatus = TextView(this).apply { textSize = 16f
-            text = "育成帧：点「启动游戏」或「启动监听+悬浮窗」后自动开启，不用手动开浏览器；现行 so 只产骏大祭帧，UAF 帧生产者未实装" }
+            text = "UAF 帧：点「启动游戏」或「启动监听+悬浮窗」后自动查 /uaf/status 开 /uaf-on（与 matsuri-on 分开），不用手动开浏览器；so 3.32.9 待真机冒烟，未验证别用主号" }
         root.addView(soStatus)
         val tiers = listOf(8192 to "8192·默认", 4096 to "4096", 2048 to "2048", 1024 to "1024", 512 to "512", 0 to "手写(0)")
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -78,14 +79,14 @@ class MainActivity : Activity() {
         sampleRow.addView(Button(this).apply { text = "样本终局帧"
             setOnClickListener { runSample("samples/game0_finalScore.json", "终局帧") } })
         root.addView(sampleRow)
-        root.addView(Button(this).apply { text = "启动游戏（自动开育成帧开关+监听）"; setOnClickListener {
+        root.addView(Button(this).apply { text = "启动游戏（自动开 UAF 帧开关+监听）"; setOnClickListener {
             val launch = packageManager.getLaunchIntentForPackage(SoClient.GAME_PACKAGE)
             if (launch == null) {
-                soStatus.text = "没找到日服游戏 ${SoClient.GAME_PACKAGE}，请确认已安装日服（或被系统隐藏），育成帧未开启"
+                soStatus.text = "没找到日服游戏 ${SoClient.GAME_PACKAGE}，请确认已安装日服（或被系统隐藏），UAF 帧未开启"
                 Toast.makeText(this@MainActivity, "没找到日服游戏，请确认已安装", Toast.LENGTH_LONG).show()
             } else {
                 startListening()
-                soStatus.text = "已拉起游戏，等待 so 起来后自动开育成帧开关…（UAF 帧生产者未实装）"
+                soStatus.text = "已拉起游戏，等待 so 起来后自动查 /uaf/status 开 /uaf-on…（so 3.32.9 待真机冒烟，别用主号）"
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(launch)
             } } })
@@ -96,7 +97,7 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:$packageName")))
             else Toast.makeText(this@MainActivity, "已授权或系统版本不需要", Toast.LENGTH_SHORT).show() } })
-        root.addView(Button(this).apply { text = "启动监听+悬浮窗（自动开育成帧开关）"; setOnClickListener {
+        root.addView(Button(this).apply { text = "启动监听+悬浮窗（自动开 UAF 帧开关）"; setOnClickListener {
             startListening() } })
         root.addView(Button(this).apply { text = "重置会话（新一局）"; setOnClickListener {
             Thread { NativeBridge.nativeReset(); FrameStore.markLatestSeen()

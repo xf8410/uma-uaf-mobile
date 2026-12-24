@@ -167,17 +167,22 @@ jobs:
           NM=$(find "$ANDROID_NDK_HOME" -name "llvm-nm" | head -1)
           "$NM" -D ../../android/app/src/main/jniLibs/arm64-v8a/libuaf_mobile.so \
             | grep "Java_com_xf8410_uaf_NativeBridge"
-      - name: Verify dual frame dirs + honest so gap wired
+      - name: Verify dual frame dirs + uaf-on wiring + honest smoke gap
         run: |
           grep -R "Android/media/jp.co.cygames.umamusume/hachimi/uaf" android/app/src/main/java/
           grep -R "Download/uma_so/uaf" android/app/src/main/java/
-          grep -R "matsuri-on" android/app/src/main/java/
+          grep -R 'URL_ON = "$BASE/uaf-on"' android/app/src/main/java/
+          grep -R 'URL_STATUS = "$BASE/uaf/status"' android/app/src/main/java/
+          grep -R 'URL_STATUS_FALLBACK = "$BASE/status"' android/app/src/main/java/
+          ! grep -R 'URL_ON = "$BASE/matsuri-on"' android/app/src/main/java/
           grep -R "jp.co.cygames.umamusume" android/app/src/main/AndroidManifest.xml
           grep -R "127.0.0.1:18765" android/app/src/main/java/
           grep -R "127.0.0.1" android/app/src/main/res/xml/network_security_config.xml
           grep -R "8192" android/app/src/main/java/
           grep -R "TARGET_THREADS" rust/uaf-mobile/src/lib.rs android/app/src/main/java/
-          grep -R "UAF 帧生产者未实装" android/app/src/main/java/ README.md
+          grep -R "3.32.9 待真机冒烟" android/app/src/main/java/ README.md
+          grep -R "帧来源：真帧" android/app/src/main/java/
+          grep -R "样本帧试算（非真机帧）" android/app/src/main/java/
           grep -R "data-uaf" android/app/src/main/java/
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -206,8 +211,8 @@ jobs:
         run: |
           TAG="app-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "UAF手机版 v0.1.0 上游最新机制+8192搜索+五选+运气 APK $TAG" \
-            --notes "v0.1.0 首版：内嵌 UAF 真引擎（xf8410/umaai-uaf cb6c7d7，已同步上游 LaplaceTor/umaai-uaf 2927fa5，蒸馏默认开非零权重、凉花301884/9044），默认搜索8192与上游生产同档、8核运行，可降档4096/2048/1024/512/手写，状态行明示档位/核数/本回合耗时；普通悬浮面板（当前/五选/运气/UAF盘面，首选+五候选 CE 分差标注，运气 p90/luck_z/quit，无三笔账明示暂无不拿 CE 冒充期望分）；双目录监听 hachimi/uaf（优先）+ Download/uma_so/uaf，帧齐全 fail-closed 校验；自动拉起游戏+自动开育成帧开关。缺口如实：现行 so 只产骏大祭15帧，UAF 帧生产者未实装，真帧落双目录前先用主界面样本帧试算。8192耗时发热未真机验证，首测别用主号。只显示推荐、手动点，不自动化代玩。debug签名覆盖报不一致先卸载旧版。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --title "UAF手机版 v0.2.0 接真帧/uaf-on+8192搜索+五选+运气 APK $TAG" \
+            --notes "v0.2.0 接真帧：自动拉起游戏后先查 127.0.0.1:18765/uaf/status（404/405 回退 /status 的 UAF 字段），未 active 才调 /uaf-on（与 matsuri-on 分开、防重复），游戏/so 没起自动重试状态行明示；面板/状态行明示帧来源（真帧双目录完整路径+文件名 vs 样本帧试算非真机帧），真帧缺扩展段逐项报错不拿样本冒充。内嵌 UAF 真引擎（xf8410/umaai-uaf cb6c7d7，蒸馏默认开、凉花301884/9044），默认搜索8192、8核可降档，普通悬浮面板首选+五选 CE 分差+运气 p90/luck_z/quit。缺口如实：so 3.32.9 待真机冒烟，/uaf-on 是否真产帧落双目录未验证，首测别用主号；8192耗时发热未真机验证。只显示推荐、手动点，不自动化代玩。debug签名覆盖报不一致先卸载旧版。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
           gh release edit "$TAG" --prerelease=false --latest
           gh release view "$TAG" --json url,assets,isPrerelease

@@ -18,9 +18,9 @@ class FrameWatchService : Service() {
     @Volatile private var busy = false
     @Volatile private var soLoop = false
     private var started = false
-    /** 自动开育成帧：未 active 每 3s 探测（status 通才调 on），
-     *  active 后每 15s 只查 status 更新 written；状态行广播主界面+悬浮窗。
-     *  现行 so 只产骏大祭帧，UAF 帧生产者未实装（状态行明示）。 */
+    /** 自动开 UAF 帧：未 active 每 3s 探测（先查 /uaf/status 或 /status，
+     *  通且未 active 才调 /uaf-on 防重复），active 后每 15s 只查 status
+     *  更新 written；状态行广播主界面+悬浮窗。so 3.32.9 待真机冒烟。 */
     private fun startSoLoop() {
         if (soLoop) return; soLoop = true
         Thread {
@@ -48,7 +48,8 @@ class FrameWatchService : Service() {
                             .putExtra("frame", frame.json)
                             .putExtra("elapsed_ms", Engine.lastElapsedMs)
                             .putExtra("source", frame.sourceLabel)
-                            .putExtra("file", frame.fileName))
+                            .putExtra("file", frame.fileName)
+                            .putExtra("path", frame.path))
                     } finally { busy = false }
                 }.start()
             }
@@ -89,10 +90,10 @@ class OverlayService : Service() {
     private var columnsRow: LinearLayout? = null
     private var contentTv: TextView? = null
     private var tabRow: LinearLayout? = null
-    private var soLine = "等待游戏/so…（UAF 帧生产者未实装，见 README）"
+    private var soLine = "等待游戏/so…自动查 /uaf/status 开 /uaf-on（so 3.32.9 待真机冒烟，别用主号）"
     private var decisionJson: String? = null
     private var frameJson: String? = null
-    private var sourceLine = ""
+        private var sourceLine = FrameSource.waitingLine()
     private var tab = "当前"
     private var collapsed = false
     private val tabs = listOf("当前", "五选", "运气", "UAF盘面")
@@ -109,8 +110,7 @@ class OverlayService : Service() {
 
     private fun refresh() {
         headerTv?.text = PanelData.header(frameJson)
-        statusTv?.text = Engine.perfLine() + "\n" + soLine +
-            if (sourceLine.isNotEmpty()) "\n$sourceLine" else ""
+                statusTv?.text = Engine.perfLine() + "\n" + soLine + "\n" + sourceLine
         // 五列训练按钮：颜色+等级+人头，点开详情（只看账）
         columnsRow?.removeAllViews()
         for (col in PanelData.columns(frameJson)) {
@@ -137,7 +137,7 @@ class OverlayService : Service() {
             } ?: "等待 UAF 帧…"
             "UAF盘面" -> PanelData.board(frameJson, decisionJson)
             else -> decisionJson?.let { DecisionText.render(it) }
-                ?: "等待 UAF 帧\n监听 hachimi/uaf（优先）+ Download/uma_so/uaf\n现行 so 只产骏大祭帧，UAF 帧未实装；可回主界面用样本帧试算"
+                ?: "等待 UAF 真帧\n监听 hachimi/uaf（优先）+ Download/uma_so/uaf\nso 3.32.9 待真机冒烟；可回主界面用样本帧试算（单独标注非真机帧）"
         }
         val vis = if (collapsed) View.GONE else View.VISIBLE
         columnsRow?.visibility = vis; contentTv?.visibility = vis; tabRow?.visibility = vis
@@ -159,9 +159,9 @@ class OverlayService : Service() {
             }
             decisionJson = i.getStringExtra("json")
             frameJson = i.getStringExtra("frame") ?: frameJson
-            val src = i.getStringExtra("source") ?: ""
-            val file = i.getStringExtra("file") ?: ""
-            sourceLine = if (src.isNotEmpty()) "来源：$src/$file" else ""
+                        val path = i.getStringExtra("path") ?: ""
+            sourceLine = if (path.isNotEmpty()) FrameSource.realLine(path)
+                else FrameSource.waitingLine()
             refresh()
         }
     }
@@ -174,7 +174,7 @@ class OverlayService : Service() {
             background = bg(Color.argb(242, 255, 255, 255), 28f)
         }
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        titleRow.addView(tv("UAF AI · v0.1.0", 16f, Color.rgb(27, 94, 32), true).apply {
+        titleRow.addView(tv("UAF AI · v0.2.0", 16f, Color.rgb(27, 94, 32), true).apply {
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })

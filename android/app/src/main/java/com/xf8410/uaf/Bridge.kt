@@ -88,13 +88,25 @@ object Engine {
  *  （双目录镜像/重写不重复喂引擎，运气会话不双推进）；半截/坏 JSON
  *  不标记已见、下一轮重试，且不让坏文件挡住次新好帧；最新帧已处理
  *  时不回退处理更旧帧。target 34 分区存储下直读两目录需全部文件访问。
- *  注意：现行 so 只产骏大祭(15)帧，UAF(7) 帧生产者未实装——本监听
- *  先就绪，帧文件落入双目录即决策（样本帧可先试算，见主界面）。 */
+ *  so 侧按 3.32.9 的 /uaf-on 对接（与 matsuri-on 分开），尚未真机
+ *  冒烟：真帧落入双目录即决策，面板明示真帧完整路径+文件名；
+ *  样本帧试算单独标注，绝不拿样本冒充真帧。 */
 data class FrameMeta(
     val path: String, val name: String, val lastModified: Long,
     val length: Long, val priority: Int, val sourceLabel: String,
 )
-data class Frame(val json: String, val sourceLabel: String, val fileName: String)
+data class Frame(
+    val json: String, val sourceLabel: String, val fileName: String, val path: String,
+)
+/** 帧来源行（面板/状态行明示）：真帧给双目录完整路径+文件名，
+ *  样本帧试算明确标注非真机帧，两者绝不混淆、不互相冒充。 */
+object FrameSource {
+    fun realLine(path: String): String = "帧来源：真帧 $path"
+    fun sampleLine(asset: String): String = "帧来源：样本帧试算（非真机帧）$asset"
+    fun waitingLine(): String =
+        "帧来源：暂无真帧（监听 hachimi/uaf 优先 + Download/uma_so/uaf；" +
+        "so 3.32.9 待真机冒烟，样本帧试算在主界面单独标注）"
+}
 /** 候选帧文件名：含 frame 或 turn 的 .json，或 latest.json；隐藏/半截文件排除。 */
 object FrameNames {
     fun isCandidate(name: String): Boolean {
@@ -159,7 +171,7 @@ object FrameStore {
         for (meta in FramePick.order(scan())) {
             val text = readStable(meta) ?: continue
             if (!seen.offer(digest(text))) return null
-            return Frame(text, meta.sourceLabel, meta.name)
+            return Frame(text, meta.sourceLabel, meta.name, meta.path)
         }
         return null
     }
@@ -291,7 +303,8 @@ object DecisionText {
             }
             "info" -> "T${o.optInt("turn", -1)} 本帧不决策：${o.optString("reason", o.optString("message", ""))}"
             "final" -> "终局帧已收到（accepted=${o.optBoolean("accepted")}），运气会话已重置，下一局从头算"
-            "error" -> "决策失败：${o.optString("message", json)}"
+            "error" -> "决策失败：${o.optString("message", json)}" +
+                "\n（缺项逐项如上；不拿样本帧/默认账本冒充，等下一真帧或查 so 3.32.9 帧组装）"
             else -> json
         }
     }.getOrDefault(json)
@@ -357,7 +370,7 @@ object PanelData {
     }
     /** UAF 盘面页：三色总等级/Buff/相谈/凉花/运动会胜项，帧里没有的明示暂无。 */
     fun board(frameJson: String?, decisionJson: String?): String {
-        if (frameJson.isNullOrBlank()) return "等待 UAF 帧…（so 帧生产者未实装，可先用样本帧试算）"
+        if (frameJson.isNullOrBlank()) return "等待 UAF 真帧…（so 3.32.9 待真机冒烟，可先用样本帧试算）"
         return runCatching {
             val root = JSONObject(frameJson)
             val levels = root.optJSONArray("uaf_trainingLevel")
