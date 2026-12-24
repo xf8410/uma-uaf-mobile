@@ -190,8 +190,19 @@ jobs:
       - name: Unit tests (frame pick + decision text + autostart)
         working-directory: android
         run: gradle testDebugUnitTest --stacktrace
-      - name: Assemble debug APK
+      - name: Decode fixed signing keystore (fail-closed)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_B64" || { echo "ANDROID_KEYSTORE_B64 secret missing"; exit 1; }
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/uma-mobile.p12"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/uma-mobile.p12" >> "$GITHUB_ENV"
+      - name: Assemble debug APK (fixed signature)
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle assembleDebug --stacktrace
       - name: Show APK contents
         run: |
@@ -199,6 +210,8 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk \
             | grep -E "libuaf_mobile|assets/data-uaf|assets/samples|data-version"
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -E "Signer #1 certificate (DN|SHA-256 digest)"
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
@@ -211,8 +224,8 @@ jobs:
         run: |
           TAG="app-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "UAF手机版 v0.2.0 接真帧/uaf-on+8192搜索+五选+运气 APK $TAG" \
-            --notes "v0.2.0 接真帧：自动拉起游戏后先查 127.0.0.1:18765/uaf/status（404/405 回退 /status 的 UAF 字段），未 active 才调 /uaf-on（与 matsuri-on 分开、防重复），游戏/so 没起自动重试状态行明示；面板/状态行明示帧来源（真帧双目录完整路径+文件名 vs 样本帧试算非真机帧），真帧缺扩展段逐项报错不拿样本冒充。内嵌 UAF 真引擎（xf8410/umaai-uaf cb6c7d7，蒸馏默认开、凉花301884/9044），默认搜索8192、8核可降档，普通悬浮面板首选+五选 CE 分差+运气 p90/luck_z/quit。缺口如实：so 3.32.9 待真机冒烟，/uaf-on 是否真产帧落双目录未验证，首测别用主号；8192耗时发热未真机验证。只显示推荐、手动点，不自动化代玩。debug签名覆盖报不一致先卸载旧版。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --title "UAF手机版 v0.2.1 接真帧/uaf-on+8192搜索+五选+运气 APK $TAG" \
+            --notes "v0.2.1 接真帧：自动拉起游戏后先查 127.0.0.1:18765/uaf/status（404/405 回退 /status 的 UAF 字段），未 active 才调 /uaf-on（与 matsuri-on 分开、防重复），游戏/so 没起自动重试状态行明示；面板/状态行明示帧来源（真帧双目录完整路径+文件名 vs 样本帧试算非真机帧），真帧缺扩展段逐项报错不拿样本冒充。内嵌 UAF 真引擎（xf8410/umaai-uaf cb6c7d7，蒸馏默认开、凉花301884/9044），默认搜索8192、8核可降档，普通悬浮面板首选+五选 CE 分差+运气 p90/luck_z/quit。缺口如实：so 3.32.9 待真机冒烟，/uaf-on 是否真产帧落双目录未验证，首测别用主号；8192耗时发热未真机验证。只显示推荐、手动点，不自动化代玩。固定签名版：旧debug签名版覆盖会报签名不一致，须先卸载旧版再装本版一次，之后新版可直接覆盖升级。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
           gh release edit "$TAG" --prerelease=false --latest
           gh release view "$TAG" --json url,assets,isPrerelease
