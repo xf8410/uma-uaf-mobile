@@ -214,8 +214,9 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk \
             | grep -E "libuaf_mobile|assets/data-uaf|assets/samples|data-version"
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
-          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"; echo "sdk=$SDK"
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort | tail -1); echo "apksigner=$APKSIGNER"
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
