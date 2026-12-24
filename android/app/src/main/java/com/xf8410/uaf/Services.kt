@@ -90,6 +90,10 @@ class OverlayService : Service() {
     private var columnsRow: LinearLayout? = null
     private var contentTv: TextView? = null
     private var tabRow: LinearLayout? = null
+    private var scrollBox: ScrollView? = null
+    private var miniTv: TextView? = null
+    private var foldBtn: Button? = null
+    private var params: WindowManager.LayoutParams? = null
     private var soLine = "等待游戏/so…自动查 /uaf/status 开 /uaf-on（so 3.32.9 待真机冒烟，别用主号）"
     private var decisionJson: String? = null
     private var frameJson: String? = null
@@ -139,8 +143,19 @@ class OverlayService : Service() {
             else -> decisionJson?.let { DecisionText.render(it) }
                 ?: "等待 UAF 真帧\n监听 hachimi/uaf（优先）+ Download/uma_so/uaf\nso 3.32.9 待真机冒烟；可回主界面用样本帧试算（单独标注非真机帧）"
         }
+        miniTv?.text = decisionJson?.let { runCatching {
+            val o = org.json.JSONObject(it)
+            val d = o.optJSONArray("candidate_descriptions")
+            val i = o.optInt("action_index", -1)
+            if (d != null && i >= 0) "首选：" + DecisionText.actionName(d.optString(i))
+            else "等待新帧…"
+        }.getOrDefault("等待新帧…") } ?: "等待新帧…"
         val vis = if (collapsed) View.GONE else View.VISIBLE
-        columnsRow?.visibility = vis; contentTv?.visibility = vis; tabRow?.visibility = vis
+        headerTv?.visibility = vis; statusTv?.visibility = vis
+        columnsRow?.visibility = vis; scrollBox?.visibility = vis; tabRow?.visibility = vis
+        miniTv?.visibility = if (collapsed) View.VISIBLE else View.GONE
+        foldBtn?.text = if (collapsed) "展开" else "折叠"
+        params?.let { it.width = panelWidth(); root?.let { r -> runCatching { wm?.updateViewLayout(r, it) } } }
     }
     private fun markTabs() {
         val row = tabRow ?: return
@@ -152,6 +167,30 @@ class OverlayService : Service() {
         }
     }
 
+    private fun panelWidth(): Int =
+        (resources.displayMetrics.widthPixels * if (collapsed) 0.62 else 0.78).toInt()
+    /** 标题栏拖动：移动悬浮窗并记住位置（折叠小条同样可拖）。 */
+    private fun attachDrag(handle: View) {
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        handle.setOnTouchListener { _, e ->
+            val p = params ?: return@setOnTouchListener false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val dm = resources.displayMetrics
+                    p.x = (startX + (e.rawX - downX)).toInt()
+                        .coerceIn(0, (dm.widthPixels - p.width).coerceAtLeast(0))
+                    p.y = (startY + (e.rawY - downY)).toInt()
+                        .coerceIn(0, (dm.heightPixels - 120).coerceAtLeast(0))
+                    root?.let { runCatching { wm?.updateViewLayout(it, p) } }; true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    getSharedPreferences("overlay", MODE_PRIVATE).edit()
+                        .putInt("x", p.x).putInt("y", p.y).apply(); true }
+                else -> false
+            }
+        }
+    }
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.action == FrameWatchService.ACTION_SO_STATUS) {
@@ -171,18 +210,33 @@ class OverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 14, 20, 14)
-            background = bg(Color.argb(242, 255, 255, 255), 28f)
+            background = bg(Color.argb(218, 255, 255, 255), 28f)
         }
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        titleRow.addView(tv("UAF AI · v0.2.0", 16f, Color.rgb(27, 94, 32), true).apply {
+        val titleTv = tv("UAF AI · v0.2.1（拖我移动）", 15f, Color.rgb(27, 94, 32), true).apply {
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        titleRow.addView(Button(this).apply {
+        }
+        titleRow.addView(titleTv)
+        foldBtn = Button(this).apply {
             text = "折叠"; textSize = 13f
-            setOnClickListener { collapsed = !collapsed; text = if (collapsed) "展开" else "折叠"; refresh() }
+            setOnClickListener { collapsed = !collapsed
+                getSharedPreferences("overlay", MODE_PRIVATE).edit()
+                    .putBoolean("collapsed", collapsed).apply(); refresh() }
+        }
+        titleRow.addView(foldBtn)
+        titleRow.addView(Button(this).apply {
+            text = "✕关闭"; textSize = 13f
+            setTextColor(Color.rgb(183, 28, 28))
+            setOnClickListener {
+                stopService(Intent(this@OverlayService, FrameWatchService::class.java))
+                stopSelf()
+            }
         })
+        attachDrag(titleTv)
         panel.addView(titleRow)
+        miniTv = tv("等待新帧…", 15f, Color.rgb(27, 94, 32), true)
+        panel.addView(miniTv)
         headerTv = tv("等待 UAF 帧…", 15f, Color.rgb(33, 33, 33), true)
         panel.addView(headerTv)
         statusTv = tv(soLine, 13f, Color.rgb(97, 97, 97))
@@ -198,18 +252,24 @@ class OverlayService : Service() {
         })
         panel.addView(tabRow)
         contentTv = tv("等待 UAF 帧…", 15f, Color.rgb(33, 33, 33))
-        panel.addView(ScrollView(this).apply {
+        scrollBox = ScrollView(this).apply {
             addView(contentTv)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 560)
-        })
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.density * 240).toInt())
+        }
+        panel.addView(scrollBox)
         root = panel
-        val width = (resources.displayMetrics.widthPixels * 0.92).toInt()
-        val p = WindowManager.LayoutParams(width,
+        val prefs = getSharedPreferences("overlay", MODE_PRIVATE)
+        collapsed = prefs.getBoolean("collapsed", false)
+        val p = WindowManager.LayoutParams(panelWidth(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        p.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = prefs.getInt("x", (resources.displayMetrics.widthPixels * 0.11).toInt())
+        p.y = prefs.getInt("y", (resources.displayMetrics.heightPixels * 0.08).toInt())
+        params = p
         wm?.addView(panel, p)
         registerReceiver(rx, IntentFilter().apply {
             addAction(FrameWatchService.ACTION_DECISION)
